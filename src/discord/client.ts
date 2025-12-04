@@ -1,6 +1,6 @@
 import { Client, Events, GatewayIntentBits, type TextBasedChannel } from "discord.js";
-import { registerEventListeners } from "./events.ts";
-import { createCommandRegistry } from "./commands/registry.ts";
+import { registerEventListeners } from "DenoDiscord/discord/events.ts";
+import { createCommandRegistry } from "DenoDiscord/discord/commands/registry.ts";
 
 export const client = new Client({
     intents: [
@@ -39,9 +39,15 @@ export async function connectDiscordBot(token: string): Promise<void> {
     await loginPromise;
 }
 
-export async function sendMessage(content: string, channel: TextBasedChannel) {
+export async function sendMessageToChannel(content: string, channel: TextBasedChannel) {
     await readyPromise;
     await channel.send(content);
+}
+
+export async function sendMessageToUser(content: string, userId: string) {
+    await readyPromise;
+    const user = await client.users.fetch(userId);
+    await user.send(content);
 }
 
 export async function getChannelById(channelId: string): Promise<TextBasedChannel> {
@@ -74,6 +80,16 @@ export async function getAllChannelsInGuild(guildId: string) {
     }
     await guild.channels.fetch();
     return guild.channels.cache;
+}
+
+export async function getAllUsersInGuild(guildId: string) {
+    await readyPromise;
+    const guild = await client.guilds.fetch(guildId);
+    if (!guild) {
+        throw new Error(`Guild with ID ${guildId} not found.`);
+    }
+    await guild.members.fetch();
+    return guild.members.cache;
 }
 
 const commandRegistry = createCommandRegistry({

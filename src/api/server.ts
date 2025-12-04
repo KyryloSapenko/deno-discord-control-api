@@ -18,14 +18,29 @@ app.post("/bot/token", async (c) => {
     return c.json({ ok: true });
 });
 
-app.post("/bot/send-message", async (c) => {
-    const { channelId, content } = await c.req.json();
+app.post("/bot/channels/:channelId/send-message", async (c) => {
+    const channelId = c.req.param("channelId");
+    const { content } = await c.req.json();
     if (!channelId || !content) {
         return c.json({ error: "channelId and content are required" }, 400);
     }
     try {
         const channel = await DiscordBot.getChannelById(channelId);
-        await DiscordBot.sendMessage(content, channel);
+        await DiscordBot.sendMessageToChannel(content, channel);
+        return c.json({ ok: true });
+    } catch (error) {
+        return c.json({ error: error.message }, 500);
+    }
+});
+
+app.post("/bot/users/:userId/send-message", async (c) => {
+    const userId = c.req.param("userId");
+    const { content } = await c.req.json();
+    if (!userId || !content) {
+        return c.json({ error: "userId and content are required" }, 400);
+    }
+    try {
+        await DiscordBot.sendMessageToUser(content, userId);
         return c.json({ ok: true });
     } catch (error) {
         return c.json({ error: error.message }, 500);
@@ -49,6 +64,17 @@ app.get("/guilds/:guildId/channels", async (c) => {
     }
 });
 
+app.get("/guilds/:guildId/users", async (c) => {
+    const guildId = c.req.param("guildId");
+    try {
+        const users = await DiscordBot.getAllUsersInGuild(guildId);
+        const userList = Array.from(users.values());
+        return c.json({ users: userList });
+    } catch (error) {
+        return c.json({ error: error.message }, 500);
+    }
+});
+
 app.get("/bot/invite-link", async (c) => {
     const inviteLink = await DiscordBot.getBotInviteLink();
     return c.json({ inviteLink });
@@ -61,7 +87,7 @@ app.post("/bot/trigger/on-join", async (c) => {
     }
     DiscordEvent.onMemberJoin(async (member) => {
         const channel = await DiscordBot.getChannelById(channelId);
-        await DiscordBot.sendMessage(message.replace("{user}", member.user.tag), channel);
+        await DiscordBot.sendMessageToChannel(message.replace("{user}", member.user.tag), channel);
     }, guildId);
     return c.json({ ok: true });
 });
@@ -73,7 +99,7 @@ app.post("/bot/trigger/on-leave", async (c) => {
     }
     DiscordEvent.onMemberLeave(async (member) => {
         const channel = await DiscordBot.getChannelById(channelId);
-        await DiscordBot.sendMessage(message.replace("{user}", member.user.tag), channel);
+        await DiscordBot.sendMessageToChannel(message.replace("{user}", member.user.tag), channel);
     }, guildId);
     return c.json({ ok: true });
 });
@@ -96,7 +122,7 @@ app.post("/bot/command/register", async (c) => {
         execute: async (interaction) => {
             await interaction.reply("command executed!");
             const channel = await DiscordBot.getChannelById(channelId);
-            await DiscordBot.sendMessage(
+            await DiscordBot.sendMessageToChannel(
                 triggedMessage.replace("{user}", interaction.user.tag),
                 channel
             );

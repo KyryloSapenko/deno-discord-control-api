@@ -1,14 +1,15 @@
-# Deno Discord Control API
+# Deno Discord Control API 🦕
 
 Service-first toolkit for driving a Discord bot from HTTP calls. The project wraps a `discord.js` client with a lightweight Hono API so external systems can register tokens, broadcast messages, manage slash commands, and react to guild membership events without embedding Discord logic themselves.
 
 ## Key Capabilities
-- **Explicit token lifecycle** — the bot never persists credentials, so an administrator _must_ register a token via `POST /bot/token` immediately after **every** restart before invoking any other endpoint.
-- **Message delivery** — send arbitrary content to any text channel by ID once the bot is online.
-- **Guild & channel discovery** — list all guilds the bot joined and enumerate the channels per guild to drive UI pickers or automation rules.
-- **Invite link generation** — fetch a ready-to-share OAuth invite with the precise permissions the bot requires.
-- **On-join / on-leave automations** — dynamically attach welcome/farewell responders with templated messages that insert Discord tags.
-- **Slash command orchestration** — register custom chat input commands and ensure their handlers run with graceful error handling.
+- **Explicit token lifecycle 🔐** — the bot never persists credentials, so an administrator _must_ register a token via `POST /bot/token` immediately after **every** restart before invoking any other endpoint.
+- **Channel broadcasting 📢** — deliver arbitrary content to any text channel by ID once the bot is online.
+- **Direct messaging 💌** — reach individual users by Discord ID to send private updates or alerts (guild mutual membership required by Discord).
+- **Guild & channel discovery 🗺️** — list all guilds the bot joined and enumerate the channels per guild to drive UI pickers or automation rules.
+- **Invite link generation 🔗** — fetch a ready-to-share OAuth invite with the precise permissions the bot requires.
+- **Event hooks ⚙️** — subscribe to join/leave (and future) events so you can execute any custom workflow; the bundled example posts templated welcome/farewell messages, but nothing stops you from hitting external services instead.
+- **Slash command orchestration 🧩** — register custom chat input commands, wire any asynchronous logic you need, and rely on the built-in error guard to keep user responses clean.
 
 ## Architecture Overview
 - `src/api/server.ts` exposes REST routes using Hono. Each handler validates payloads, calls into the Discord client module, and returns structured JSON responses.
@@ -44,16 +45,28 @@ Body: `{ "token": string }`
 
 Connects the Discord client. Invoke this immediately after every restart before using other endpoints.
 
-### `POST /bot/send-message`
-Body: `{ "channelId": string, "content": string }`
+### `POST /bot/channels/:channelId/send-message`
+Path param: `channelId`
 
-Fetches the channel, verifies it is text-based, and relays the supplied content.
+Body: `{ "content": string }`
+
+Fetches the referenced channel, verifies it is text-based, and relays the supplied content.
+
+### `POST /bot/users/:userId/send-message`
+Path param: `userId`
+
+Body: `{ "content": string }`
+
+Fetches the user (must share a guild or DM with the bot) and sends the message via DM.
 
 ### `GET /guilds`
 Returns `{ "guilds": GuildSummary[] }`, where each summary is provided directly from the Discord.js cache (ID, name, etc.).
 
 ### `GET /guilds/:guildId/channels`
 Returns `{ "channels": ChannelSummary[] }` for the specified guild after forcing a channel cache refresh. Useful for driving UI selection lists.
+
+### `GET /guilds/:guildId/users`
+Returns `{ "users": GuildMemberSummary[] }` after ensuring the guild’s member cache is populated. Ideal for pairing UI dropdowns with the user messaging endpoint.
 
 ### `GET /bot/invite-link`
 Returns `{ "inviteLink": string }` with the bot’s OAuth URL using `SendMessages` and `ReadMessageHistory` permissions.
