@@ -1,0 +1,88 @@
+# Deno Discord Control API
+
+Service-first toolkit for driving a Discord bot from HTTP calls. The project wraps a `discord.js` client with a lightweight Hono API so external systems can register tokens, broadcast messages, manage slash commands, and react to guild membership events without embedding Discord logic themselves.
+
+## Key Capabilities
+- **Explicit token lifecycle** — the bot never persists credentials, so an administrator _must_ register a token via `POST /bot/token` immediately after **every** restart before invoking any other endpoint.
+- **Message delivery** — send arbitrary content to any text channel by ID once the bot is online.
+- **Guild & channel discovery** — list all guilds the bot joined and enumerate the channels per guild to drive UI pickers or automation rules.
+- **Invite link generation** — fetch a ready-to-share OAuth invite with the precise permissions the bot requires.
+- **On-join / on-leave automations** — dynamically attach welcome/farewell responders with templated messages that insert Discord tags.
+- **Slash command orchestration** — register custom chat input commands and ensure their handlers run with graceful error handling.
+
+## Architecture Overview
+- `src/api/server.ts` exposes REST routes using Hono. Each handler validates payloads, calls into the Discord client module, and returns structured JSON responses.
+- `src/discord/client.ts` owns a singleton `discord.js` client, readiness guards, and helpers for channel lookup, invite creation, and guild caching.
+- `src/discord/events.ts` centralises member lifecycle hooks, allowing multiple contextual callbacks while preventing duplicate listener registration.
+- `src/discord/commands/registry.ts` tracks slash command definitions, wires them to incoming interactions, and syncs definitions either globally or per guild.
+
+## Getting Started
+1. **Requirements**
+	- Deno v2 (or v1.39+) with npm compatibility.
+	- A Discord application with a bot user and a bot token you can paste into API calls.
+	- Network access to Discord’s gateway and the HTTP clients that will call your API.
+2. **Install dependencies** — none beyond Deno; imports resolve via the `deno.json` map (Hono and discord.js are fetched automatically).
+3. **Run the API**
+	```powershell
+	deno task dev:api
+	```
+	The task launches `deno serve` with the required permissions. Use `deno task dev:discord` separately if you want to watch only the bot client during development, but the API entry point already instantiates the client for you.
+
+## Token Registration Is Mandatory
+- **After every process start or restart**, the Discord client is disconnected and forgets credentials.
+- First call must be `POST /bot/token` with `{ "token": "<YOUR_BOT_TOKEN>" }` to authenticate and connect to the gateway.
+- All other routes guard on the bot being ready; they will either block indefinitely or error if the token step is skipped, so make it part of your startup playbook (health check → token registration → remaining configuration).
+
+## API Reference
+All responses are JSON. Unless stated otherwise, success responses include `{ "ok": true }` and failures include an `error` message.
+
+### `GET /health`
+Returns `{ "ok": true }` so orchestrators can verify the server is alive.
+
+### `POST /bot/token`
+Body: `{ "token": string }`
+
+Connects the Discord client. Invoke this immediately after every restart before using other endpoints.
+
+### `POST /bot/send-message`
+Body: `{ "channelId": string, "content": string }`
+
+Fetches the channel, verifies it is text-based, and relays the supplied content.
+
+### `GET /guilds`
+Returns `{ "guilds": GuildSummary[] }`, where each summary is provided directly from the Discord.js cache (ID, name, etc.).
+
+### `GET /guilds/:guildId/channels`
+Returns `{ "channels": ChannelSummary[] }` for the specified guild after forcing a channel cache refresh. Useful for driving UI selection lists.
+
+### `GET /bot/invite-link`
+Returns `{ "inviteLink": string }` with the bot’s OAuth URL using `SendMessages` and `ReadMessageHistory` permissions.
+
+### `POST /bot/trigger/on-join`
+Body: `{ "guildId": string, "message": string, "channelId": string }`
+
+Registers a handler fired whenever a member joins the target guild. The message supports the placeholder `{user}` which is replaced with the member’s `user.tag` before sending to the provided channel.
+
+### `POST /bot/trigger/on-leave`
+Body: `{ "guildId": string, "message": string, "channelId": string }`
+
+Identical contract to the on-join trigger but executes when members leave.
+
+### `POST /bot/command/register`
+Body: `{ "command": string, "guildId"?: string, "description": string, "triggedMessage": string, "channelId": string }`
+
+1. Creates a slash command definition with the supplied name/description.
+2. Registers an interaction handler that replies ephemerally with “command executed!” and also posts `triggedMessage` (with `{user}` replaced) to the target channel.
+3. Calls `registerGuildSlashCommands(guildId)` to sync definitions for that guild (omit `guildId` to rely on global registration via `registerAllSlashCommands`).
+
+### Automation Notes
+- Multiple join/leave handlers can coexist; each registration returns a disposer if you need to remove it manually in future enhancements.
+- Command execution is wrapped with try/catch so Discord users receive a friendly ephemeral error if something fails.
+- All outbound Discord operations await the client readiness promise, ensuring race-free bootstrapping once the token is registered.
+
+## Operational Tips
+- Use `GET /health` before and after `/bot/token` to integrate with deployment scripts.
+- Keep channel and guild IDs in a secure store; the API trusts callers and does not revalidate authorization beyond Discord’s own permissions.
+- When iterating on slash commands, re-register them after code or description changes so Discord clients pick up the new schema.
+
+With this API in place, any external workflow (CI jobs, CRMs, admin panels) can orchestrate Discord messaging and automations with predictable, restart-safe behavior.

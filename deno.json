@@ -1,0 +1,11 @@
+{
+  "tasks": {
+    "dev:discord": "deno run -A --allow-net --env-file=.env --watch src/discord/client.ts",
+    "dev:api": "deno serve --allow-net --allow-env --watch src/api/server.ts"
+  },
+  "imports": {
+    "DenoDiscord/": "./src/",
+    "discord.js": "npm:discord.js@14",
+    "@hono/hono": "jsr:@hono/hono@4.10.7"
+    }
+}
