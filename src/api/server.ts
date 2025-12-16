@@ -2,19 +2,17 @@ import { Hono } from "@hono/hono";
 import * as DiscordBot from "DenoDiscord/discord/client.ts";
 import * as DiscordEvent from "DenoDiscord/discord/events.ts";
 import { SlashCommandBuilder } from "discord.js";
+import { decodeBotToken } from "DenoDiscord/api/tokenCodec.ts";
 
 const app = new Hono();
 
-app.get("/health", (c) => {
-    return c.json({ ok: true });
-});
+const BOT_TOKEN_CTX_KEY = "botToken";
+const BOT_TOKEN_SECRET = Deno.env.get("BOT_TOKEN_KEY") ?? "";
 
-app.post("/bot/token", async (c) => {
-    const { token } = await c.req.json();
-    if (!token) {
-        return c.json({ error: "Token is required" }, 400);
-    }
-    await DiscordBot.connectDiscordBot(token);
+app.use("/bot/*", authorizeBotToken);
+app.use("/guilds/*", authorizeBotToken);
+
+app.get("/health", (c) => {
     return c.json({ ok: true });
 });
 
@@ -36,6 +34,7 @@ app.post("/bot/channels/:channelId/send-message", async (c) => {
 app.post("/bot/users/:userId/send-message", async (c) => {
     const userId = c.req.param("userId");
     const { content } = await c.req.json();
+    console.log("userId:", userId, "content:", content);
     if (!userId || !content) {
         return c.json({ error: "userId and content are required" }, 400);
     }
@@ -138,3 +137,31 @@ app.notFound((c) => {
 });
 
 export default app;
+
+async function authorizeBotToken(c: any, next: () => Promise<void>) {
+    if (!BOT_TOKEN_SECRET) {
+        return c.json({ error: "Server misconfigured: BOT_TOKEN_KEY missing" }, 500);
+    }
+
+    const header = c.req.header("authorization");
+    if (!header || !header.startsWith("Bot ")) {
+        return c.json(
+            { error: "Authorization header required: 'authorization: Bot <ENCODED_TOKEN>'" },
+            401
+        );
+    }
+
+    const encoded = header.slice(4).trim();
+    if (!encoded) {
+        return c.json({ error: "Bot token is empty" }, 401);
+    }
+
+    try {
+        const token = await decodeBotToken(encoded, BOT_TOKEN_SECRET);
+        await DiscordBot.connectDiscordBot(token);
+        c.set(BOT_TOKEN_CTX_KEY, token);
+        await next();
+    } catch (error) {
+        return c.json({ error: error.message ?? "Failed to authorize bot token" }, 401);
+    }
+}
